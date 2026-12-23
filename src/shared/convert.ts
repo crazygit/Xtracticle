@@ -13,6 +13,7 @@ export interface Labels {
   image: string;
   video: string;
   embeddedPost: string;
+  unavailableBlock: string;
   quoting: string;
 }
 
@@ -108,7 +109,7 @@ interface Block {
 function entityLookup(entityMap: any) {
   return (key: number | string) => {
     if (!entityMap) return undefined;
-    if (Array.isArray(entityMap)) return entityMap.find((e: any) => String(e.key) === String(key))?.value;
+    if (Array.isArray(entityMap)) return entityMap.find((e: any) => String(e?.key) === String(key))?.value;
     return entityMap[key];
   };
 }
@@ -169,7 +170,7 @@ function formatInline(block: Block, getEntity: (k: number | string) => any): str
 }
 
 function mediaUrlFor(mediaId: string | undefined, mediaEntities: any[]) {
-  const m = mediaEntities.find((x: any) => String(x.media_id) === String(mediaId));
+  const m = mediaId == null ? undefined : mediaEntities.find((x: any) => String(x?.media_id) === String(mediaId));
   const info = m?.media_info;
   if (!info) return { image: '', video: '' };
   const image = info.original_img_url || info.preview_image?.original_img_url || '';
@@ -187,6 +188,7 @@ function renderArticle(article: any, out: Out, L: Labels) {
   const blocks: Block[] = article.content?.blocks || [];
   const getEntity = entityLookup(article.content?.entityMap);
   const mediaEntities: any[] = article.media_entities || [];
+  const unavailable = () => out.push(`⚠ ${L.unavailableBlock}`);
 
   const cover = article.cover_media?.media_info?.original_img_url;
   if (cover) out.image(cover, article.title || '', L);
@@ -221,19 +223,31 @@ function renderArticle(article: any, out: Out, L: Labels) {
     };
 
     if (type === 'atomic') {
-      const entity = block.entityRanges?.length ? getEntity(block.entityRanges[0].key) : undefined;
+      const key = block.entityRanges?.[0]?.key;
+      const entity = key == null ? undefined : getEntity(key);
       if (entity?.type === 'DIVIDER') out.push('---', TXT_RULE);
-      else if (entity?.type === 'MEDIA') {
+      else if (entity?.type === 'MARKDOWN') {
+        // X stores fenced examples and tables on the entity, not in block.text.
+        // Keep the original delimiters, blank lines and indentation in both exports.
+        const markdown = entity.data?.markdown;
+        if (typeof markdown === 'string' && markdown.trim()) out.push(markdown);
+        else unavailable();
+      } else if (entity?.type === 'MEDIA') {
         const caption = entity.data?.caption || '';
-        for (const item of entity.data?.mediaItems || []) {
-          const { image, video } = mediaUrlFor(item.mediaId, mediaEntities);
+        const items = Array.isArray(entity.data?.mediaItems) ? entity.data.mediaItems : [];
+        if (!items.length) unavailable();
+        for (const item of items) {
+          const { image, video } = mediaUrlFor(item?.mediaId, mediaEntities);
           if (video) out.video(video, image, L);
           else if (image) out.image(image, caption, L);
+          else unavailable();
         }
         if (caption) out.push(`*${caption.trim()}*`, caption.trim());
       } else if (entity?.type === 'TWEET' && entity.data?.tweetId) {
         const link = `https://x.com/i/status/${entity.data.tweetId}`;
         out.push(`> 🔗 ${L.embeddedPost}: ${link}`, `[${L.embeddedPost}: ${link}]`);
+      } else {
+        unavailable();
       }
       prevType = type;
       return;
