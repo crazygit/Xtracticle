@@ -58,3 +58,18 @@ test('keeps available images and flags a missing media reference in place', () =
   assert.deepEqual(doc.images, [image]);
   assert.equal(doc.bodyMd, `![](${image})\n\n⚠ ${DEFAULT_LABELS.unavailableBlock}\n\nAfter`);
 });
+
+test('nests Markdown correctly when a link and emphasis share an edge', () => {
+  const url = 'https://example.org/';
+  const line = (offset, length) => ({
+    ...text('🌱 Green leaf'),
+    inlineStyleRanges: [{ offset: 3, length: 10, style: 'Bold' }],
+    entityRanges: [{ key: 0, offset, length }],
+  });
+  const doc = article([line(3, 5), line(9, 4), line(3, 10)], { 0: { type: 'LINK', data: { url } } });
+  assert.equal(doc.bodyMd, [
+    `🌱 **[Green](${url}) leaf**`,
+    `🌱 **Green [leaf](${url})**`,
+    `🌱 [**Green leaf**](${url})`,
+  ].join('\n\n'));
+});

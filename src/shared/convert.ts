@@ -134,8 +134,9 @@ function formatInline(block: Block, getEntity: (k: number | string) => any): str
   }
   cpIndex[units.length] = cp;
 
-  const pre: string[][] = chars.map(() => []);
-  const post: string[][] = chars.map(() => []);
+  type Marker = { tag: string; otherEdge: number };
+  const pre: Marker[][] = chars.map(() => []);
+  const post: Marker[][] = chars.map(() => []);
 
   const range = (offset: number, length: number): [number, number] | null => {
     let start = cpIndex[Math.min(offset, units.length)];
@@ -150,21 +151,25 @@ function formatInline(block: Block, getEntity: (k: number | string) => any): str
     const tag = STYLE_TAGS[s.style];
     const r = tag ? range(s.offset, s.length) : null;
     if (!r) continue;
-    pre[r[0]].push(tag);
-    post[r[1]].unshift(tag);
+    pre[r[0]].push({ tag, otherEdge: r[1] });
+    post[r[1]].unshift({ tag, otherEdge: r[0] });
   }
   for (const er of block.entityRanges || []) {
     const entity = getEntity(er.key);
     if (entity?.type !== 'LINK' || !entity.data?.url) continue;
     const r = range(er.offset, er.length);
     if (!r) continue;
-    pre[r[0]].unshift('[');
-    post[r[1]].push(`](${entity.data.url})`);
+    pre[r[0]].unshift({ tag: '[', otherEdge: r[1] });
+    post[r[1]].push({ tag: `](${entity.data.url})`, otherEdge: r[0] });
   }
 
+  // Outer spans open first and close last. For identical spans keep the link outside.
+  const markers = (list: Marker[]) => list.length < 2
+    ? list[0]?.tag ?? ''
+    : list.sort((a, b) => b.otherEdge - a.otherEdge).map(m => m.tag).join('');
   let out = '';
   chars.forEach((c, i) => {
-    out += pre[i].join('') + c + post[i].join('');
+    out += markers(pre[i]) + c + markers(post[i]);
   });
   return out.replace(/\n/g, '  \n');
 }
