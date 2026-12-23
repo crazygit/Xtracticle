@@ -15,6 +15,7 @@ export const DEFAULT_LABELS: Labels = {
   image: 'Image',
   video: 'Video',
   embeddedPost: 'Embedded post',
+  unavailableBlock: 'Content unavailable here. Check the original post.',
   quoting: 'Quoting',
 };
 
